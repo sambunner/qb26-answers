@@ -1,0 +1,203 @@
+---
+title: "Week_8_single_cell"
+output: html_notebook
+---
+
+This is an [R Markdown](http://rmarkdown.rstudio.com) Notebook. When you execute code within the notebook, the results appear beneath the code. 
+
+Try executing this chunk by clicking the *Run* button within the chunk or by placing your cursor inside it and pressing *Cmd+Shift+Enter*. 
+
+```{r}
+library( "DropletUtils" )  # Utilities for handling 10x Genomics data
+library( "scater" )        # Tools for quality control and visualization
+library( "scran" )         # Methods for single cell data analysis
+library(zellkonverter)
+library(HDF5Array)
+library(scuttle)
+library(clusterProfiler)
+library(ggplot2)
+library(org.Mm.eg.db)
+
+```
+```{r}
+
+#Create a SingleCellExperiment object named kidney by loading kidney_10x.h5ad using readH5AD() from zellkonverter and setting reader="R"
+kidney <- readH5AD(
+  file   = "/Users/cmdb/Downloads/kidney_10x.h5ad",
+  reader = "R"
+)
+#The X assay contains values that were normalized and scaled by the authors. Replace it with the raw counts, which are stored inside the H5AD file at raw/X, and rename the assay to counts
+assay( kidney, "X", withDimnames=FALSE ) <- as( H5SparseMatrix( "/Users/cmdb/Downloads/kidney_10x.h5ad", "raw/X" ), "dgCMatrix" )
+assayNames(kidney) <- "counts"
+
+#Use Gene Symbols
+rownames(kidney) <- rowData(kidney)$feature_name
+
+#Normalize Counts
+kidney <- logNormCounts(kidney)
+
+kidney
+```
+Question 1: Inspect the kidney SingleCellExperiment object (0.5 pt)
+
+(1.1) How many genes are quantitated (should be >10,000)?
+There are 17,943 genes quantified.
+
+
+(1.2) How many cells are in the dataset?
+There are 21,647 cells
+
+(1.3) What dimension reduction datasets are present?
+reducedDimNames(3): X_pca X_tsne X_umap
+
+```{r}
+#Q2 Inspect Metadata
+
+#2.1How many columns are there in colData(kidney)
+ncol(colData(kidney))
+#There are 29 columns
+
+#2.2 Which are most interesting?
+colnames(colData(kidney))
+#development_stage, cell_type, and subtissue seem the most interesting because you can compare expression across cell types and development stage. i thought subtissue was interesting because many are 'nan', which is not what i expected.
+table(kidney$development_stage)
+table(kidney$cell_type)
+table(kidney$subtissue)
+
+#Plot cells according to X_umap using plotReducedDim() and colouring by cell_type and submit this plot
+
+plotReducedDim(kidney, "X_umap", colour_by = "cell_type")
+
+
+```
+```{r}
+#Create a vector named genecounts by using rowSums() on the counts matrix returned by counts(kidney)
+genecounts <- rowSums(counts(kidney))
+
+#QUESTION_3
+#(3.1) What is the mean and median genecount according to summary()? What might you conclude from these numbers?
+summary(genecounts)
+#ANSWER:
+#MEAN: 8349
+#MEDIAN: 1212
+#I can conclude that there are many genes with zero counts, and some genes with very high counts. 
+
+#(3.2)What are the three genes with the highest expression after using sort()? What do the gene names stand for?
+sort(genecounts, decreasing = TRUE)
+#Malat1: Metastasis Associated Lung Adenocarcinoma Transcript 1 ), lncRNA
+#Gpx3: Glutathione Peroxidase 3, antioxidant enzyme
+#Kap: kidney androgen-regulated protein gene
+```
+```{r}
+#Question 4a: Explore the total expression in each cell across all genes (0.5 pt)
+
+cellcounts <- colSums(counts(kidney)) #Create a vector named cellcounts using colSums()
+hist(cellcounts) #Create a histogram of cellcounts using hist()
+
+#What is the mean number of counts per cell?
+mean(cellcounts)
+#[1] 6920.692
+#How would you interpret the cells with much higher total counts (>10,000)?
+#the cells with higher counts had more reads than other cells
+```
+```{r}
+#Question 4b: Explore the number of genes detected in each cell (0.5 pt)
+
+celldetected <- colSums(counts(kidney) > 0) #Create a vector named celldetected using colSums() but this time on counts(kidney)>0
+
+hist(celldetected) #Create a histogram of celldetected using hist()
+
+mean(celldetected) #What is the mean number of genes detected per cell?
+#[1] 1981.821
+
+mean(celldetected)/17943 #What fraction of the total number of genes does this represent?
+#[1] 0.1104509
+#This represents about 11% of genes
+```
+
+```{r}
+#Explore stress gene reads
+stress <- c( "Fos", "Fosb", "Jun", "Junb", "Egr1", "Atf3", "Ier2", "Hspa1a", "Hspa1b" ) #Create a vector named stress of stress gene names
+
+stress %in% rownames(kidney) #Confirm that all of these genes are present
+#[1] TRUE TRUE TRUE TRUE TRUE TRUE TRUE TRUE TRUE
+df <- perCellQCMetrics(kidney, subsets=list(Stress=stress)) #Create a DataFrame
+
+summary(as.data.frame(df)) #Confirm that the mean sum and detected match your previous calculations 
+
+colData(kidney) <- cbind( colData(kidney), df ) #Add metrics to cell metadata
+```
+```{r}
+#Question 5: Visualize percent of reads from stress genes (1 pt)
+#Use plotColData() to plot the subsets_Stress_percent on the y-axis against the cell_type on the x-axis rotating the x-axis labels using theme( axis.text.x=element_text( angle=90, hjust=1, vjust=0.5 ) )
+
+plotColData(kidney, x = "cell_type", y = "subsets_Stress_percent") +
+  theme(axis.text.x = element_text(angle = 90, hjust = 1, vjust = 0.5))
+
+#Which cell types have a higher percentage of stress gene reads? Why might this be the case?
+#mesangial cells have a higher percentage of stress gene reads, followed by plasma cell.they might be expressing the most stress gene reads. i googled why and it seems that these cell type's job is to respond to stress. 
+
+```
+```{r}
+#Identify marker genes for kidney proximal convoluted tubule epithelial cell
+marker.info <- scoreMarkers(kidney, colData(kidney)$cell_type)
+
+#Identify the top marker genes in the proximal convoluted tubule according to mean.AUC using the following code
+chosen <- marker.info[["kidney proximal convoluted tubule epithelial cell"]]
+ordered <- chosen[order(chosen$mean.AUC, decreasing=TRUE),]
+head(ordered[,1:4])
+
+plotExpression(kidney, features = "Gpx3", x = "cell_type") + 
+  theme_classic()+
+  theme(axis.text.x = element_text(angle = 90))
+
+ggsave("/Users/cmdb/qb26-answers/week8/6a_Gpx3_expression.png", width = 6, height = 6)
+```
+
+```{r}
+#6b- gene ontology
+#Create a vector goi that contains the names of the top 200 genes of interest by rownames(ordered)[1:200]
+
+goi <- rownames(ordered)[1:200]
+
+ego <- enrichGO( goi, OrgDb=org.Mm.eg.db, keyType="SYMBOL", ont="BP", universe=rownames(kidney) )
+head( ego )
+dotplot( ego )
+```
+6B ANSWER: The top 3 GO terms are small molecule catabolic process, amino acid metabolic process, and alpha amino acid metabolic proess. The proximal convoluted tubule appears to specialize in metabolizing amino acids. 
+```{r}
+#Identify marker genes for kidney loop of Henle thick ascending limb epithelial cell
+marker.info <- scoreMarkers(kidney, colData(kidney)$cell_type)
+
+#Identify the top marker genes in the proximal convoluted tubule according to mean.AUC using the following code
+chosen <- marker.info[["kidney loop of Henle thick ascending limb epithelial cell"]]
+ordered <- chosen[order(chosen$mean.AUC, decreasing=TRUE),]
+head(ordered[,1:4])
+
+goi <- rownames(ordered)[1:6]
+
+plotExpression(kidney, features = goi, x = "cell_type") + 
+  theme_classic()+
+  theme(axis.text.x = element_text(angle = 90))
+
+ggsave("/Users/cmdb/qb26-answers/week8/7_goi_expression.png", width = 6, height = 6)
+```
+Which other cell type expresses several of these markers? Looking at the labels, what might explain this?
+
+Kidney loop of Henle ascending limb epithelial cell also expreses several of these markers, maybe explained by these cell types being very similar/related/in close proximity?
+
+
+Which marker looks most specific for the thick ascending limb? What drug class targets the protein it encodes?
+
+Slc12a1 looks the most specific, and according to searching online the therapeutic targets for the protien is loop diuretics to help remove excess salt and water. 
+
+```{r}
+#Run enrichGO() on the top 200 marker genes. What are the top GO terms, and why might this cell type need them?
+goi <- rownames(ordered)[1:200]
+
+ego <- enrichGO( goi, OrgDb=org.Mm.eg.db, keyType="SYMBOL", ont="BP", universe=rownames(kidney) )
+head( ego )
+dotplot( ego )
+
+```
+The top GO terms are generation of precursor metabolites and energy, energy derivation by oxidation of organic compounds, cellular respiration. these cells need lots of energy in order to power the salt pumps to help the cells.
