@@ -1,0 +1,8 @@
+*.tar.gz
+*.ipynb
+*.faa
+*.fna
+BLOSUM62.txt
+HOXD70.txt
+fasta.py
+R script for BED liftover*
