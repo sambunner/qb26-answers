@@ -1,0 +1,25 @@
+#ANSWERS to week 11
+
+1c. (Written, 2-3 sentences) Why do we break reads into k-mers instead of just trying to find overlaps between the full-length reads directly? Hint: think about computational cost with millions of reads.
+
+We break reads into k-mers because it is less costly than doing overlap assembly. As the number of reads increases, the number of comparisons needed to find overlaps increases as square of the number of reads. K-mers can overcome this because they connect by a de Bruijn graph, which is more effiecent than a pairwise comparison, since it allows for a walk crossing each edge exactly once.
+
+2c. (Written) Look at your printed graph. How many nodes have exactly one outgoing edge and one incoming edge? What does that tell you about the structure of this particular dataset (i.e., is there a unique, unambiguous path through it)? Why do the edges not all have the same weight?
+
+
+There are 11 nodes with one outgoing edge and one incoming edge (the ones on the right). This tells me that thre is only one linear, unique unambigueous path. The edges do not have the same weight because each kmer has variation in coverage across the sequence.
+
+
+#Does it match a sequence you could have guessed by eye from the original reads?
+#by eye:
+#ATGGCGTGCACGTATG
+
+#YES it does!
+
+#4b. (Written) Find a valid sequence that could be represented by this graph. Is it the only one? Why or why not
+
+one possibility is CAATTCGGATCTTTCGGAATTGG, but it is not the only possible valid sequence. Since CGGA and AATT have two outgoing edges, it means that there could be repeats or different orders.
+
+4c. (Written, 2-3 sentences) If you were an assembler developer, name one way you could reduce this ambiguity (e.g., something about read length, k-mer size, or paired-end information — one sentence of informed speculation is fine).
+
+One way that I could reduce ambiguity in assembly development is to use the paired end read information. Paired-end reads help to find the correct branches, and if it spans a gap in the assembly, it can help fill in this gap. The paired end read provides a set fragment length and it is known that they came from the same DNA fragment.
